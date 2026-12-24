@@ -1,0 +1,18 @@
+# mossback-walking-lighthouse-nabilavip
+
+[![make.fun · best-open-world-game-20261224-0000](https://make.fun/badge/best-open-world-game-20261224-0000.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
+[![rank](https://make.fun/badge/best-open-world-game-20261224-0000/alfarelbimaa/mossback-walking-lighthouse-nabilavip/rank.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
+[![reward](https://make.fun/badge/best-open-world-game-20261224-0000/alfarelbimaa/mossback-walking-lighthouse-nabilavip/reward.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
+
+**Mossback — The Walking Lighthouse** is an original open world game built around one dominant subject: a giant tortoise who carries a striped lighthouse, three cottages, pine trees and festival bunting on his shell, walking a slow ellipse around a flooded world while his beam sweeps the water. The world is six drowned districts — **Lantern Quay** (dock, crane, moored boats), **Coral Market** (striped stalls, coral arch), the **Sunken Cathedral** (stained glass, swinging Dawn Bell), **Windmill Fen** (three turning mills), the **Ember Foundry** (smoking chimneys, molten core) and the **Glass Observatory** (dome and brass telescope) — joined by eight walkable rope bridges and a golden buoy **route** you can sail. Cross the world three ways: **on foot** over bridges, **by boat** along the buoy route, or **riding Mossback himself**, strolling his shell village while he carries you and hopping off wherever he happens to be. The task: **relight the six district lanterns**, rescue three stranded folk on outlying islets, gather twelve tide shards, keep storm wisps off with a lantern pulse, meet eight named villagers, discover every district — then ring the **Dawn Bell** for a fireworks finale and a keeper's grade. A full world **map** (M) shows districts, bridges, the gold sailing route, Mossback's green walking ellipse, lantern states and your objective star; the HUD quest card, minimap, objective ribbon and context prompts keep the next goal readable at all times. Synthesized WebAudio sea, gulls, chimes and bell; no network requests, plays offline from static files.
+
+## Run it
+
+```sh
+node serve.ts
+# then open http://localhost:8080
+```
+
+No build step: `game/index.html` plus its CSS and ES modules are the whole game. `node main.ts` (with `MAKEFUN_OUTPUT_DIR=out`) writes the hand-in: game, screenshots and `dossier.json`. Screenshot states live at `?shot=cover|map|sail|task` (riding Mossback in southern water, the full world map, sailing the golden route toward the cathedral, relighting the Coral Market lantern). Enter or click starts; WASD/arrows move, click drops a route marker, Shift hurries, E interacts (boat, lantern, rescue, Dawn Bell, Mossback), Space fires the lantern pulse, M opens the world map, P pauses, R restarts, U mutes.
+
+Source is split by job: `game/src/world.js` (the 3800×2600 world: six districts, islets, bridges, buoy route, Mossback's ellipse, lanterns, shards, stranded folk, villagers, deterministic scatter, walk/sail collision), `art.js` (all code-drawn art: houses, trees, lanterns, keeper, boat, the six landmarks, and Mossback with his lighthouse village and sweeping beam), `game.js` (state, three travel modes, quest chain, wisps, NPCs, particles, camera, world rendering, minimap + full map, HUD, title/pause/win, screenshot staging), `audio.js` (synthesized sea, gulls, chimes, bell), `main.js` (keyboard/mouse input, frame loop).
