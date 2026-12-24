@@ -5,7 +5,12 @@
 // Observatory) joined by walkable rope bridges. Walk, sail your boat, or
 // ride Mossback himself; relight six district lanterns, rescue three
 // stranded folk, gather twelve tide shards, dodge storm wisps with a
-// lantern pulse, and ring the Dawn Bell. The game is this directory's
+// lantern pulse, and ring the Dawn Bell. Around the quest: a day cycle
+// (dusk and night darken the water, wisps grow bolder), weather squalls
+// that shove the boat, a merchant trade loop (six district goods, cargo
+// runs for coins), fishing shoals, an illustrated chart map with compass
+// rose and sea names, and golden-hour dusk grading over foam-collared
+// islands with per-district ground dressing. The game is this directory's
 // game/ folder, plain static files a desktop browser loads offline; this
 // program copies game/ and screenshots/ to /output and writes
 // /output/dossier.json with the vendored make.fun library, sized by the

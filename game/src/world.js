@@ -11,12 +11,20 @@ export function rng(seed) {
 }
 
 export const DISTRICTS = [
-  { id: 'quay', name: 'Lantern Quay', x: 640, y: 1780, rx: 430, ry: 300, grass: '#3f9e63', sand: '#ecd9a0', roof: '#c94f42', kind: 'quay', blurb: 'Home dock. Your boat waits here.' },
-  { id: 'market', name: 'Coral Market', x: 1280, y: 1020, rx: 400, ry: 285, grass: '#46a86b', sand: '#f2dfae', roof: '#e07b39', kind: 'market', blurb: 'Striped stalls and tide-coral arches.' },
-  { id: 'cathedral', name: 'Sunken Cathedral', x: 2080, y: 620, rx: 420, ry: 280, grass: '#4b9a72', sand: '#e8d8b4', roof: '#5b6fb8', kind: 'cathedral', blurb: 'The Dawn Bell sleeps in its tower.' },
-  { id: 'fen', name: 'Windmill Fen', x: 3000, y: 880, rx: 430, ry: 300, grass: '#57aa5e', sand: '#eedca8', roof: '#8a5aa8', kind: 'windmill', blurb: 'Three mills grind the sea wind.' },
-  { id: 'foundry', name: 'Ember Foundry', x: 2920, y: 1900, rx: 440, ry: 310, grass: '#7d9a55', sand: '#e6cf9a', roof: '#3c3f4a', kind: 'foundry', blurb: 'Chimneys, anvils and bottled lightning.' },
-  { id: 'observatory', name: 'Glass Observatory', x: 1620, y: 2100, rx: 430, ry: 300, grass: '#3d9a7d', sand: '#eee0b6', roof: '#2e8fa3', kind: 'observatory', blurb: 'A dome that watches the tide stars.' },
+  { id: 'quay', name: 'Lantern Quay', x: 640, y: 1780, rx: 430, ry: 300, grass: '#357a52', sand: '#e8cf92', roof: '#c94f42', kind: 'quay', good: 'salt fish', wants: 'ember ingots', blurb: 'Home dock. Your boat waits here.' },
+  { id: 'market', name: 'Coral Market', x: 1280, y: 1020, rx: 400, ry: 285, grass: '#3d8f5c', sand: '#f0d69c', roof: '#e07b39', kind: 'market', good: 'coral charms', wants: 'fen flour', blurb: 'Striped stalls and tide-coral arches.' },
+  { id: 'cathedral', name: 'Sunken Cathedral', x: 2080, y: 620, rx: 420, ry: 280, grass: '#3f8563', sand: '#e2cda2', roof: '#5b6fb8', kind: 'cathedral', good: 'bell bronze', wants: 'coral charms', blurb: 'The Dawn Bell sleeps in its tower.' },
+  { id: 'fen', name: 'Windmill Fen', x: 3000, y: 880, rx: 430, ry: 300, grass: '#4b9757', sand: '#e9d298', roof: '#8a5aa8', kind: 'windmill', good: 'fen flour', wants: 'star charts', blurb: 'Three mills grind the sea wind.' },
+  { id: 'foundry', name: 'Ember Foundry', x: 2920, y: 1900, rx: 440, ry: 310, grass: '#6d8a4c', sand: '#dec08a', roof: '#3c3f4a', kind: 'foundry', good: 'ember ingots', wants: 'bell bronze', blurb: 'Chimneys, anvils and bottled lightning.' },
+  { id: 'observatory', name: 'Glass Observatory', x: 1620, y: 2100, rx: 430, ry: 300, grass: '#33856b', sand: '#e9d6a4', roof: '#2e8fa3', kind: 'observatory', good: 'star charts', wants: 'salt fish', blurb: 'A dome that watches the tide stars.' },
+];
+// Trade loop: every district sells one good and pays best for another, so
+// the buoy route doubles as a merchant run between lantern runs.
+export const SEA_LABELS = [
+  { text: 'THE DROWNED REACH', x: 2130, y: 1160 },
+  { text: 'Wispwater', x: 760, y: 560 },
+  { text: 'the Sunken Shallows', x: 2220, y: 1560 },
+  { text: 'Mossback\u2019s Ellipse', x: 2080, y: 2470 },
 ];
 
 export const ISLETS = [
@@ -101,6 +109,17 @@ for (const d of DISTRICTS) {
 }
 export const WAVES = [];
 for (let i = 0; i < 520; i++) WAVES.push({ x: rand() * WORLD.w, y: rand() * WORLD.h, len: 22 + rand() * 46, phase: rand() * 6.28 });
+// Ground texture: meadow patches, reed beds and dusk sparkles on the water,
+// all seeded so the world (and every screenshot) is identical each run.
+export const PATCHES = scatter(340, 0.05, 0.96);
+export const REEDS = scatter(150, 0.78, 1.0);
+export const SPARKLES = [];
+for (let i = 0; i < 420; i++) SPARKLES.push({ x: rand() * WORLD.w, y: rand() * WORLD.h, phase: rand() * 6.28, s: 0.6 + rand() });
+export const FISHING_SPOTS = [
+  { x: 1000, y: 640, name: 'Wispwater shoal' }, { x: 2520, y: 1120, name: 'cathedral deep' },
+  { x: 2320, y: 1780, name: 'ellipse crossing' }, { x: 860, y: 2140, name: 'quay roadstead' },
+  { x: 3300, y: 1620, name: 'foundry lee' },
+];
 
 export function onIsland(x, y, pad = 0) {
   return ISLANDS.some((d) => ((x - d.x) / (d.rx + pad)) ** 2 + ((y - d.y) / (d.ry + pad)) ** 2 < 1);
