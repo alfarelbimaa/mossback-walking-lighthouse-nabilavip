@@ -22,7 +22,7 @@ export function createGame() {
     mossAngle: 2.35, rideOffset: { x: 96, y: 66 },
     cam: { x: 760, y: 1690 },
     lanternsLit: 0, shards: 0, rescued: 0, startedAt: 0, elapsed: 0,
-    coins: 12, cargo: null, fish: 0, fishCd: 0, deliveries: 0,
+    coins: 12, cargo: null, fish: 0, fishCd: 0, deliveries: 0, contractsDone: Array(12).fill(false),
     clock: 17.2, weather: 'clear', weatherT: 55, wind: 0.6,
     banner: null, toast: null, pulseCd: 0, pulseFx: null,
     particles: [], fireworks: [], clickTarget: null, discovered: new Set(['quay']),
@@ -61,6 +61,48 @@ export function dayLabel(state) {
   const icon = h >= 16.5 && h < 19.5 ? '🌇 dusk' : h >= 19.5 || h < 5 ? '🌙 night' : h < 7 ? '🌅 dawn' : '☀️ day';
   const hh = String(Math.floor(h)).padStart(2, '0'), mm = String(Math.floor((h % 1) * 60)).padStart(2, '0');
   return `${icon} ${hh}:${mm}`;
+}
+// Tide clock: the sea itself is a system. A full tide rides the day
+// cycle; rising water speeds your sail, a high tide floods the low
+// paths and slows your boots. The HUD gauge makes it readable.
+export function tideLevel(state) {
+  return 0.5 + 0.5 * Math.sin(((state.clock - 6) / 24) * Math.PI * 4);
+}
+export function tideLabel(state) {
+  const lvl = tideLevel(state);
+  const rising = Math.cos(((state.clock - 6) / 24) * Math.PI * 4) > 0;
+  const word = lvl > 0.82 ? 'high tide' : lvl < 0.18 ? 'low tide' : rising ? 'tide rising' : 'tide falling';
+  return `🌊 ${word} ${Math.round(lvl * 100)}%`;
+}
+// Twelve keeper's contracts pinned under the main quest: every verb in
+// the game (relight, discover, gather, fish, deliver, rescue) pays out
+// in stages, so free-roaming always has a next paid goal.
+export const CONTRACTS = [
+  ['lantern', 1, 'Relight a first lantern', 15], ['visit', 2, 'Discover 2 districts', 15],
+  ['shard', 3, 'Gather 3 tide shards', 20], ['fish', 1, 'Land a first fish', 15],
+  ['deliver', 1, 'Sell a first cargo', 25], ['rescue', 1, 'Rescue a stranded soul', 25],
+  ['lantern', 3, 'Relight 3 lanterns', 30], ['visit', 4, 'Discover 4 districts', 30],
+  ['shard', 6, 'Gather 6 tide shards', 35], ['fish', 3, 'Land 3 fish', 30],
+  ['deliver', 3, 'Sell 3 cargoes', 45], ['lantern', 6, 'Relight all 6 lanterns', 60],
+];
+export function contractProgress(state, kind) {
+  return { lantern: state.lanternsLit, visit: state.discovered.size, shard: state.shards,
+    fish: state.fish, deliver: state.deliveries, rescue: state.rescued }[kind];
+}
+export function syncContracts(state, silent = false) {
+  let paid = 0;
+  CONTRACTS.forEach(([kind, target, label, reward], i) => {
+    if (!state.contractsDone[i] && contractProgress(state, kind) >= target) {
+      state.contractsDone[i] = true; state.coins += reward; paid++;
+      if (!silent && state.mode === 'play') toast(state, `📜 Contract done: ${label} — +${reward} coins (${state.contractsDone.filter(Boolean).length}/12)`);
+    }
+  });
+  return paid;
+}
+export function nextContract(state) {
+  const i = CONTRACTS.findIndex((c, j) => !state.contractsDone[j]);
+  return i < 0 ? '📜 contracts 12/12 — Keeper of the Drowned World'
+    : `📜 ${state.contractsDone.filter(Boolean).length}/12 contracts · next: ${CONTRACTS[i][2].toLowerCase()} (${Math.min(contractProgress(state, CONTRACTS[i][0]), CONTRACTS[i][1])}/${CONTRACTS[i][1]}, +${CONTRACTS[i][3]}🪙)`;
 }
 function banner(state, title, sub, secs = 3.4) { state.banner = { title, sub, until: state.t + secs }; }
 function toast(state, text, secs = 4) { state.toast = { text, until: state.t + secs }; }
@@ -159,7 +201,7 @@ function winGame(state) {
   }
 }
 export function grade(state) {
-  const score = state.lanternsLit * 100 + state.shards * 25 + state.rescued * 60 + state.player.hearts * 20 + state.deliveries * 35 + state.fish * 6 - Math.floor(state.elapsed / 12);
+  const score = state.lanternsLit * 100 + state.shards * 25 + state.rescued * 60 + state.player.hearts * 20 + state.deliveries * 35 + state.fish * 6 + state.contractsDone.filter(Boolean).length * 20 - Math.floor(state.elapsed / 12);
   return score >= 980 ? 'S — Keeper of the Dawn' : score >= 860 ? 'A — Lantern Keeper' : score >= 720 ? 'B — Tide Walker' : 'C — Still Afloat';
 }
 
@@ -237,7 +279,8 @@ export function update(state, dt, input) {
       p.x = m.x + state.rideOffset.x; p.y = m.y + state.rideOffset.y;
       if (mx || my) { p.walk += dt * 9; p.face = mx < 0 ? -1 : mx > 0 ? 1 : p.face; }
     } else {
-      const speed = (p.mode === 'boat' ? 335 : 268) * sprint;
+      const tide = tideLevel(state);
+      const speed = (p.mode === 'boat' ? 335 * (0.88 + tide * 0.3) : 268 * (tide > 0.82 ? 0.87 : 1)) * sprint; // rising tide carries the boat; high tide floods low paths
       const len = Math.hypot(mx, my) || 1;
       const nx = p.x + (mx / len) * speed * dt * (mx || my ? 1 : 0);
       const ny = p.y + (my / len) * speed * dt * (mx || my ? 1 : 0);
@@ -278,6 +321,7 @@ export function update(state, dt, input) {
       sfx.board();
     }
   }
+  if (state.mode === 'play' && !state.shot) syncContracts(state);
   // particles + fireworks
   for (const pt of state.particles) { pt.life += dt; if (pt.life < 0) continue; pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 190 * dt; }
   state.particles = state.particles.filter((pt) => pt.life < pt.max);
@@ -362,7 +406,8 @@ function drawWorld(ctx, state) {
   // grass with a sunlit shoulder and a shaded lee
   for (const d of ISLANDS) {
     ellipse(ctx, d.x + 26, d.y + 44, d.rx + 58, d.ry + 42, 'rgba(3,26,42,.45)');
-    ellipse(ctx, d.x, d.y + 16, d.rx + 52, d.ry + 40, 'rgba(94,205,220,.30)');
+    const tidePad = tideLevel(state) * 26;
+    ellipse(ctx, d.x, d.y + 16, d.rx + 40 + tidePad, d.ry + 30 + tidePad * 0.7, 'rgba(94,205,220,.30)');
     ellipse(ctx, d.x, d.y + 8, d.rx + 26, d.ry + 20, 'rgba(160,235,235,.38)');
     ctx.strokeStyle = 'rgba(230,252,255,.6)'; ctx.lineWidth = 5; ctx.setLineDash([30, 26]);
     ctx.lineDashOffset = -t * 42 + d.x;
@@ -806,7 +851,7 @@ function drawHUD(ctx, state) {
   const p = state.player, obj = objective(state);
   // quest card
   ctx.fillStyle = 'rgba(6,42,54,.88)';
-  ctx.beginPath(); ctx.roundRect(18, 16, 548, 146, 16); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(18, 16, 548, 172, 16); ctx.fill();
   ctx.strokeStyle = 'rgba(255,214,120,.75)'; ctx.lineWidth = 2; ctx.stroke();
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#ffd166'; ctx.font = '700 25px Georgia,serif';
@@ -816,9 +861,11 @@ function drawHUD(ctx, state) {
   ctx.font = '18px Georgia,serif'; ctx.fillStyle = '#cfe8ef';
   const mm = String(Math.floor(state.elapsed / 60)).padStart(2, '0'), ss = String(Math.floor(state.elapsed % 60)).padStart(2, '0');
   ctx.fillText(`🏮 ${state.lanternsLit}/6 lanterns   ◆ ${state.shards}/12 shards   🛟 ${state.rescued}/3 rescued   ${'♥'.repeat(p.hearts)}${'♡'.repeat(5 - p.hearts)}   ⏱ ${mm}:${ss}`, 36, 112);
-  ctx.font = '16.5px Georgia,serif'; ctx.fillStyle = '#ffe9b0';
+  ctx.font = '15px Georgia,serif'; ctx.fillStyle = '#ffe9b0';
   const cargoText = state.cargo ? `📦 ${state.cargo.good} → ${DISTRICTS.find((d) => d.id === state.cargo.to).name}` : '📦 E at landmark: load cargo';
-  ctx.fillText(`🪙 ${state.coins}   ${cargoText}   🎣 ${state.fish}   ${dayLabel(state)} ${state.weather === 'rain' ? '🌧' : '🌤'}`, 36, 140);
+  ctx.fillText(`🪙 ${state.coins}  ${cargoText}  🎣 ${state.fish}  ${dayLabel(state)}${state.weather === 'rain' ? ' 🌧' : ''}  ${tideLabel(state)}`, 36, 140);
+  ctx.font = '15.5px Georgia,serif'; ctx.fillStyle = '#a7f3c9';
+  ctx.fillText(nextContract(state), 36, 166);
   // minimap + compass label
   drawMinimap(ctx, state, VIEW.w - 312, 16, 294, 202);
   pill(ctx, VIEW.w - 165, 240, 'M · world map', '#fff7e0', 'rgba(6,42,54,.85)', 15);
@@ -884,9 +931,10 @@ export function render(ctx, state) {
     ctx.fillText('Walk the rope bridges, sail the golden buoy route, or ride Mossback himself.', 640, 340);
     ctx.fillText('Relight 6 district lanterns · rescue 3 stranded · gather 12 tide shards · ring the Dawn Bell.', 640, 374);
     ctx.fillText('Trade goods between districts, fish the shoals, and mind the squalls after dusk.', 640, 406);
-    pill(ctx, 640, 452, '▶  Click or press Enter to begin', '#3a2a08', 'rgba(255,209,102,.97)', 26);
+    ctx.fillText('12 keeper contracts pay for every verb · the tide clock speeds your sail and floods low paths.', 640, 438);
+    pill(ctx, 640, 484, '▶  Click or press Enter to begin', '#3a2a08', 'rgba(255,209,102,.97)', 26);
     ctx.font = '18px Georgia,serif'; ctx.fillStyle = '#cfe8ef';
-    ctx.fillText('WASD / arrows / click to travel · E interact · Space lantern pulse · M world map', 640, 516);
+    ctx.fillText('WASD / arrows / click to travel · E interact · Space lantern pulse · M world map', 640, 544);
   }
   if (state.mode === 'pause') {
     ctx.fillStyle = 'rgba(4,30,44,.62)'; ctx.fillRect(0, 0, VIEW.w, VIEW.h);
@@ -923,7 +971,7 @@ export function stageShot(state, shot) {
     const m = mossAt(state.mossAngle);
     p.mode = 'ride'; state.rideOffset = { x: 118, y: 74 };
     p.x = m.x + 118; p.y = m.y + 74; p.face = 1;
-    state.lanterns.forEach((l, i) => { l.lit = i < 3; }); state.lanternsLit = 3;
+    state.lanterns.forEach((l, i) => { l.lit = i < 3; }); state.lanternsLit = 3; syncContracts(state, true);
     state.shards = 5; state.rescued = 1;
     state.cam.x = m.x + 30; state.cam.y = m.y - 44;
     banner(state, '🐢 Riding Mossback', 'He walks the buoy route. E to hop off — he will not wait.', 999);
@@ -956,4 +1004,5 @@ export function stageShot(state, shot) {
     for (const pt of state.particles) { pt.life = -0.85; pt.max = 2.4; pt.vy *= 0.45; pt.r *= 1.9; }
     banner(state, '🏮 Coral Market Lantern relit — 4/6', 'Mossback\u2019s beam sweeps a little brighter.', 999);
   }
+  syncContracts(state, true); state.coins = 65; // staged counters settle contracts; coin purse stays staged
 }

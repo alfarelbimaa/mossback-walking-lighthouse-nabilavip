@@ -289,25 +289,53 @@ export function mossback(ctx, x, y, heading, t, beamAngle) {
   const paddle = Math.sin(t * 1.7) * 0.32;
   // flippers
   ctx.fillStyle = '#2e7d5b';
-  for (const [fx, fy, ph] of [[118, -128, 0], [118, 128, Math.PI], [-128, -118, Math.PI], [-128, 118, 0]]) {
-    ctx.save(); ctx.translate(fx, fy); ctx.rotate(Math.sin(t * 1.7 + ph) * 0.4 + (fy < 0 ? -0.5 : 0.5));
-    ctx.beginPath(); ctx.ellipse(34, 0, 58, 24, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#3f9e74'; ctx.beginPath(); ctx.ellipse(40, 0, 42, 15, 0, 0, Math.PI * 2); ctx.fill();
+  for (const [fx, fy, ph] of [[128, -138, 0], [128, 138, Math.PI], [-138, -128, Math.PI], [-138, 128, 0]]) {
+    ctx.save(); ctx.translate(fx, fy); ctx.rotate(Math.sin(t * 1.7 + ph) * 0.42 + (fy < 0 ? -0.55 : 0.55));
+    // foam kicked up by the paddle stroke
+    ctx.strokeStyle = 'rgba(230,252,255,.75)'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(66, 0, 34 + Math.sin(t * 3.4 + ph) * 7, -0.9, 0.9); ctx.stroke();
+    ctx.fillStyle = '#256b4c';
+    ctx.beginPath(); ctx.ellipse(38, 0, 74, 31, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#3f9e74'; ctx.beginPath(); ctx.ellipse(46, 0, 54, 20, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#e8f6d8'; // pale toenails on the flipper edge
+    for (const ty of [-16, 0, 16]) { ctx.beginPath(); ctx.ellipse(104, ty, 9, 6, 0, 0, Math.PI * 2); ctx.fill(); }
     ctx.fillStyle = '#2e7d5b'; ctx.restore();
   }
+  // tail, wagging slow behind the shell
+  ctx.save(); ctx.translate(-212, 0); ctx.rotate(Math.sin(t * 1.1) * 0.18);
+  ctx.fillStyle = '#2e7d5b';
+  ctx.beginPath(); ctx.moveTo(0, -20); ctx.quadraticCurveTo(-72, -6, -96, 10); ctx.quadraticCurveTo(-64, 22, 0, 22); ctx.closePath(); ctx.fill();
+  ctx.restore();
   // head + neck
+  ctx.fillStyle = '#2e8560';
+  ctx.beginPath(); ctx.ellipse(204, 0, 88, 52, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#35966c';
-  ctx.beginPath(); ctx.ellipse(196, 0, 74, 44, 0, 0, Math.PI * 2); ctx.fill();
-  ellipse(ctx, 258, 0, 46, 36, '#43b37e');
-  ellipse(ctx, 276, -15, 8, 8, '#123'); ellipse(ctx, 276, 15, 8, 8, '#123');
-  ellipse(ctx, 279, -17, 3, 3, '#fff'); ellipse(ctx, 279, 13, 3, 3, '#fff');
-  ctx.strokeStyle = '#1e6e4a'; ctx.lineWidth = 4; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.arc(272, 0, 22, -0.7, 0.7); ctx.stroke();
-  ellipse(ctx, 252, -30, 11, 8, 'rgba(255,150,130,.65)');
-  ellipse(ctx, 252, 30, 11, 8, 'rgba(255,150,130,.65)');
+  ctx.beginPath(); ctx.ellipse(214, -6, 76, 42, 0, 0, Math.PI * 2); ctx.fill();
+  for (const [sx2, sy2] of [[168, -26], [196, 22], [226, -30]]) ellipse(ctx, sx2, sy2, 13, 9, 'rgba(20,90,58,.55)');
+  ellipse(ctx, 282, 0, 56, 44, '#43b37e');
+  ellipse(ctx, 292, -8, 44, 34, '#52c48c');
+  ellipse(ctx, 304, -18, 9.5, 9.5, '#123'); ellipse(ctx, 304, 18, 9.5, 9.5, '#123');
+  ellipse(ctx, 307, -21, 3.5, 3.5, '#fff'); ellipse(ctx, 307, 15, 3.5, 3.5, '#fff');
+  ctx.strokeStyle = '#1e6e4a'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(298, 0, 26, -0.72, 0.72); ctx.stroke(); // broad old smile
+  ellipse(ctx, 330, -9, 4, 3, '#1e6e4a'); ellipse(ctx, 330, 9, 4, 3, '#1e6e4a'); // nostrils
+  ellipse(ctx, 276, -36, 13, 9, 'rgba(255,150,130,.7)');
+  ellipse(ctx, 276, 36, 13, 9, 'rgba(255,150,130,.7)');
+  // a keeper's brass bell + red scarf knot so the head reads as a character
+  ctx.fillStyle = '#c94f42'; ctx.beginPath(); ctx.ellipse(238, 30, 20, 12, 0.5, 0, Math.PI * 2); ctx.fill();
+  ellipse(ctx, 252, 44, 9, 9, '#f4c542'); ellipse(ctx, 252, 48, 3.5, 3.5, '#8a5a10');
   // shell island
   shadow(ctx, 6, 34, 218, 128);
-  ellipse(ctx, 0, 0, 224, 148, '#1e6e4a');
+  ellipse(ctx, 0, 0, 232, 154, '#174f36');
+  // segmented rim scutes around the shell edge
+  for (let i = 0; i < 22; i++) {
+    const ang = (i / 22) * Math.PI * 2;
+    ctx.save(); ctx.translate(Math.cos(ang) * 218, Math.sin(ang) * 141); ctx.rotate(ang);
+    ctx.fillStyle = i % 2 ? '#1e6e4a' : '#256b4c';
+    ctx.beginPath(); ctx.ellipse(0, 0, 17, 13, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(10,60,38,.8)'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.restore();
+  }
   ellipse(ctx, 0, -8, 210, 136, '#2b8a5c');
   ellipse(ctx, 0, -14, 188, 118, '#37a862');
   // shell plate pattern under the grass
@@ -387,7 +415,7 @@ export function mossback(ctx, x, y, heading, t, beamAngle) {
     ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(len * 0.8, -26); ctx.lineTo(len * 0.8, 26); ctx.closePath(); ctx.fill();
     ctx.restore();
   }
-  pill(ctx, x, y - 210, '🐢 MOSSBACK · the Walking Lighthouse', '#fff7e0', 'rgba(10,70,52,.9)', 19);
+  // no name pill: the HUD card + banner name him, and his head now reads unaided
   return { lampX: lx, lampY };
 }
 export function wisp(ctx, x, y, t, phase) {

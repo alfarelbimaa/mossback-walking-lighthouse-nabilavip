@@ -8,7 +8,11 @@
 // lantern pulse, and ring the Dawn Bell. Around the quest: a day cycle
 // (dusk and night darken the water, wisps grow bolder), weather squalls
 // that shove the boat, a merchant trade loop (six district goods, cargo
-// runs for coins), fishing shoals, an illustrated chart map with compass
+// runs for coins), fishing shoals, twelve keeper's contracts paying staged
+// rewards for every verb (HUD shows the next contract), a tide clock whose
+// rising water speeds the sail and whose high tide floods low paths, an
+// unmistakable Mossback (segmented shell-rim scutes, foam-kicking flippers,
+// wagging tail, smiling bell-wearing head), an illustrated chart map with compass
 // rose and sea names, and golden-hour dusk grading over foam-collared
 // islands with per-district ground dressing. The game is this directory's
 // game/ folder, plain static files a desktop browser loads offline; this
