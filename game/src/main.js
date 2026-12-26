@@ -31,6 +31,7 @@ addEventListener('keydown', (e) => {
   else if (k === 'r' && state.mode !== 'title') { const keepShot = state.shot; state = createGame(); state.mode = 'play'; if (keepShot) stageShot(state, keepShot); }
   else if (k === 'e' && state.mode === 'play') interact(state);
   else if (k === 'u') toggleMute();
+  else if (k === 'z') state.zoom = state.zoom > 0.7 ? 0.58 : state.zoom > 0.62 ? 0.78 : 1.0;
   keys.add(k === 'shift' ? 'shift' : k);
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
@@ -41,8 +42,13 @@ canvas.addEventListener('pointerdown', (e) => {
   const rect = canvas.getBoundingClientRect();
   const sx = (e.clientX - rect.left) / rect.width * 1280;
   const sy = (e.clientY - rect.top) / rect.height * 720;
-  state.clickTarget = { x: state.cam.x - 640 + sx, y: state.cam.y - 360 + sy };
+  const z = state.zoom || 0.78;
+  state.clickTarget = { x: state.cam.x + (sx - 640) / z, y: state.cam.y + (sy - 360) / z };
 });
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  state.zoom = Math.max(0.5, Math.min(1.15, (state.zoom || 0.78) * (e.deltaY > 0 ? 0.92 : 1.09)));
+}, { passive: false });
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);

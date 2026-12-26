@@ -12,7 +12,7 @@
 // rewards for every verb (HUD shows the next contract), a tide clock whose
 // rising water speeds the sail and whose high tide floods low paths, an
 // unmistakable Mossback (segmented shell-rim scutes, foam-kicking flippers,
-// wagging tail, smiling bell-wearing head), an illustrated chart map with compass
+// wagging tail, smiling bell-wearing head), a storm-front that visibly crosses the world (cloud bank, rain, lightning; bolder wisps and a hard wind inside it, tracked on HUD and map), a six-boat regatta racing the golden route with a rotating district festival (balloons, fireworks, coin payout), Pip the companion gull who circles the keeper, scares wisps and calls out tide shards, a zoomable camera (wheel/Z) framing Mossback whole with districts on the horizons, giant iconic district landmarks, an illustrated chart map with compass
 // rose and sea names, and golden-hour dusk grading over foam-collared
 // islands with per-district ground dressing. The game is this directory's
 // game/ folder, plain static files a desktop browser loads offline; this

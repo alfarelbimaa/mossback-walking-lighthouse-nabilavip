@@ -33,7 +33,13 @@ export function createGame() {
       const d = DISTRICTS.find((x) => x.id === n.home);
       return { ...n, x: d.x + (rand() - 0.5) * 300, y: d.y + (rand() - 0.5) * 200, tx: d.x, ty: d.y, walk: rand() * 6, wait: rand() * 3 };
     }),
-    gullTimer: 6, stepTimer: 0, shot: null,
+    gullTimer: 6, stepTimer: 0, shot: null, zoom: 0.78,
+    // Improve-3 living systems: a storm-front that visibly crosses the
+    // world, a 6-boat regatta + rotating district festival, and Pip the
+    // companion gull who circles the keeper and scares wisps.
+    storm: { x: 420, y: 640, r: 560 },
+    regattaT: 0.12, festival: { idx: 1, until: 95, claimed: false }, festivals: 0,
+    gull: { x: 820, y: 1600, phase: 0, hintCd: 14 },
   };
   // deep-copy mutable quest items so R restart is clean
   state.lanterns = LANTERNS.map((l) => ({ ...l }));
@@ -103,6 +109,37 @@ export function nextContract(state) {
   const i = CONTRACTS.findIndex((c, j) => !state.contractsDone[j]);
   return i < 0 ? '📜 contracts 12/12 — Keeper of the Drowned World'
     : `📜 ${state.contractsDone.filter(Boolean).length}/12 contracts · next: ${CONTRACTS[i][2].toLowerCase()} (${Math.min(contractProgress(state, CONTRACTS[i][0]), CONTRACTS[i][1])}/${CONTRACTS[i][1]}, +${CONTRACTS[i][3]}🪙)`;
+}
+export function stormInfo(state) {
+  const p = state.player, dx = state.storm.x - p.x, dy = state.storm.y - p.y;
+  const dist = Math.hypot(dx, dy);
+  const dir = ['E','SE','S','SW','W','NW','N','NE'][Math.round(((Math.atan2(dy, dx) * 180 / Math.PI) + 360) / 45) % 8];
+  return { dist, dir, inside: dist < state.storm.r,
+    label: dist < state.storm.r ? '⛈ INSIDE the storm-front!' : `⛈ storm-front ${Math.max(1, Math.round(dist / 100))}00m ${dir} closing` };
+}
+export function festivalDistrict(state) { return DISTRICTS[state.festival.idx % DISTRICTS.length]; }
+// Six regatta boats forever racing the golden route, festival sails up.
+export function regattaBoats(state) {
+  const pts = ROUTE; let total = 0; const segs = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]); segs.push({ a, b, len }); total += len;
+  }
+  return Array.from({ length: 6 }, (_, k) => {
+    let d = ((state.regattaT + k / 6) % 1) * total;
+    for (const s of segs) {
+      if (d <= s.len) {
+        const tt = s.len ? d / s.len : 0;
+        const nx = -(s.b[1] - s.a[1]) / s.len, ny = (s.b[0] - s.a[0]) / s.len;
+        const off = (k % 2 ? 1 : -1) * (90 + (k % 3) * 55);
+        return { x: s.a[0] + (s.b[0] - s.a[0]) * tt + nx * off,
+                 y: s.a[1] + (s.b[1] - s.a[1]) * tt + ny * off,
+                 heading: Math.atan2(s.b[1] - s.a[1], s.b[0] - s.a[0]), k };
+      }
+      d -= s.len;
+    }
+    return { x: pts[0][0], y: pts[0][1], heading: 0, k };
+  });
 }
 function banner(state, title, sub, secs = 3.4) { state.banner = { title, sub, until: state.t + secs }; }
 function toast(state, text, secs = 4) { state.toast = { text, until: state.t + secs }; }
@@ -201,7 +238,7 @@ function winGame(state) {
   }
 }
 export function grade(state) {
-  const score = state.lanternsLit * 100 + state.shards * 25 + state.rescued * 60 + state.player.hearts * 20 + state.deliveries * 35 + state.fish * 6 + state.contractsDone.filter(Boolean).length * 20 - Math.floor(state.elapsed / 12);
+  const score = state.lanternsLit * 100 + state.shards * 25 + state.rescued * 60 + state.player.hearts * 20 + state.deliveries * 35 + state.fish * 6 + state.contractsDone.filter(Boolean).length * 20 + (state.festivals || 0) * 25 - Math.floor(state.elapsed / 12);
   return score >= 980 ? 'S — Keeper of the Dawn' : score >= 860 ? 'A — Lantern Keeper' : score >= 720 ? 'B — Tide Walker' : 'C — Still Afloat';
 }
 
@@ -225,6 +262,44 @@ export function update(state, dt, input) {
   const m = mossAt(state.mossAngle);
   if (state.mode === 'play') state.elapsed += dt;
 
+  // Storm-front crosses the whole world west->east, then wraps. Inside
+  // it: rain, wisps bold, boat shoved hard. HUD + map always show it.
+  if (!state.shot) {
+    state.storm.x += dt * 42;
+    state.storm.y = 1180 + Math.sin(state.t * 0.021) * 620;
+    if (state.storm.x > WORLD.w + 700) state.storm.x = -700;
+    state.regattaT = (state.regattaT + dt * 0.0045) % 1;
+    if (state.t > state.festival.until) {
+      state.festival.idx = (state.festival.idx + 1) % DISTRICTS.length;
+      state.festival.until = state.t + 95; state.festival.claimed = false;
+      if (state.mode === 'play') toast(state, `🎪 The festival sails to ${festivalDistrict(state).name}! Regatta in tow.`);
+    }
+    const fd = festivalDistrict(state);
+    if (state.mode === 'play' && !state.festival.claimed && Math.hypot(p.x - fd.x, p.y - fd.y) < 460) {
+      state.festival.claimed = true; state.festivals++; state.coins += 30;
+      burst(state, fd.x, fd.y - 160, ['#ffd166', '#ff8fab', '#7fe3f2', '#a7f3c9'], 60, 260);
+      banner(state, `🎪 Festival at ${fd.name}! +30 coins`, 'Six regatta boats, bunting, and Mossback as guest of honour.');
+    }
+  }
+  // Pip the companion gull: circles the keeper, dives at wisps, and
+  // calls out the nearest tide shard now and then.
+  {
+    const g = state.gull; g.phase += dt * 1.9;
+    const gx = p.x + Math.cos(g.phase) * 128, gy = p.y - 118 + Math.sin(g.phase * 1.7) * 34;
+    g.x += (gx - g.x) * Math.min(1, dt * 2.6); g.y += (gy - g.y) * Math.min(1, dt * 2.6);
+    for (const w of state.wisps) {
+      const dx = w.x - g.x, dy = w.y - g.y, dist = Math.hypot(dx, dy) || 1;
+      if (dist < 170) { w.x += (dx / dist) * 120 * dt; w.y += (dy / dist) * 120 * dt; }
+    }
+    g.hintCd -= dt;
+    if (g.hintCd <= 0 && state.mode === 'play' && !state.shot) {
+      g.hintCd = 26;
+      const near = state.shardList.filter((s) => !s.taken)
+        .sort((a, b) => Math.hypot(p.x - a.x, p.y - a.y) - Math.hypot(p.x - b.x, p.y - b.y))[0];
+      if (near && Math.hypot(p.x - near.x, p.y - near.y) < 950)
+        toast(state, `🕊 Pip circles toward a tide shard, ${Math.round(Math.hypot(p.x - near.x, p.y - near.y) / 100) * 100}m off!`);
+    }
+  }
   // NPCs amble around their district.
   for (const n of state.npcs) {
     n.wait -= dt;
@@ -240,7 +315,7 @@ export function update(state, dt, input) {
   // Storm wisps drift toward the keeper, slowly, then lunge.
   for (const w of state.wisps) {
     const dx = p.x - w.x, dy = p.y - w.y, dist = Math.hypot(dx, dy) || 1;
-    const speed = (dist < 520 ? 74 : 26) * (1 + darkness(state) * 0.55);
+    const speed = (dist < 520 ? 74 : 26) * (1 + darkness(state) * 0.55) * (stormInfo(state).inside ? 1.35 : 1);
     w.x += (dx / dist) * speed * dt + Math.sin(state.t * 1.3 + w.phase) * 22 * dt;
     w.y += (dy / dist) * speed * dt + Math.cos(state.t * 1.1 + w.phase) * 22 * dt;
     if (state.mode === 'play' && !state.shot && dist < 52 && p.hurtCd <= 0 && p.mode !== 'ride') {
@@ -287,7 +362,7 @@ export function update(state, dt, input) {
       const ok = p.mode === 'boat' ? sailable : walkable;
       if (ok(nx, p.y)) p.x = nx;
       if (ok(p.x, ny)) p.y = ny;
-      if (p.mode === 'boat' && state.weather === 'rain') {
+      if (p.mode === 'boat' && (state.weather === 'rain' || stormInfo(state).inside)) {
         // squall wind shoves the dinghy east; steer into it
         if (sailable(p.x + state.wind * 46 * dt, p.y + 14 * dt)) { p.x += state.wind * 46 * dt; p.y += 14 * dt; state.boat.x = p.x; state.boat.y = p.y; }
       }
@@ -336,13 +411,89 @@ export function update(state, dt, input) {
     state.cam.x += (tx - state.cam.x) * Math.min(1, dt * 4.5);
     state.cam.y += (ty - state.cam.y) * Math.min(1, dt * 4.5);
   }
-  state.cam.x = Math.max(VIEW.w / 2 - 120, Math.min(WORLD.w - VIEW.w / 2 + 120, state.cam.x));
-  state.cam.y = Math.max(VIEW.h / 2 - 90, Math.min(WORLD.h - VIEW.h / 2 + 90, state.cam.y));
+  const vw = VIEW.w / state.zoom, vh = VIEW.h / state.zoom;
+  state.cam.x = Math.max(vw / 2 - 220, Math.min(WORLD.w - vw / 2 + 220, state.cam.x));
+  state.cam.y = Math.max(vh / 2 - 160, Math.min(WORLD.h - vh / 2 + 160, state.cam.y));
 }
 
 // ---------- rendering ----------
+function drawStormFront(ctx, state) {
+  const { x, y, r } = state.storm, t = state.t;
+  ctx.save();
+  const bank = ctx.createRadialGradient(x, y, 60, x, y, r);
+  bank.addColorStop(0, 'rgba(24,32,66,.78)'); bank.addColorStop(0.7, 'rgba(30,42,80,.52)');
+  bank.addColorStop(1, 'rgba(30,42,80,0)');
+  ellipse(ctx, x, y, r, r * 0.72, bank);
+  for (let i = 0; i < 14; i++) {
+    const a = i * 2.39, rr = r * (0.25 + (i % 5) * 0.15);
+    ellipse(ctx, x + Math.cos(a + t * 0.05) * rr, y + Math.sin(a) * rr * 0.62 - 40,
+      120 + (i % 4) * 42, 52 + (i % 3) * 18, i % 2 ? 'rgba(38,48,92,.72)' : 'rgba(56,68,118,.66)');
+  }
+  ctx.strokeStyle = 'rgba(190,228,255,.55)'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let i = 0; i < 90; i++) {
+    const rx = x - r * 0.8 + ((i * 173 + t * 700) % (r * 1.6));
+    const ry = y - 60 + ((i * 269 + t * 1050) % 460);
+    ctx.moveTo(rx, ry); ctx.lineTo(rx - 14, ry + 42);
+  }
+  ctx.stroke();
+  if (Math.sin(t * 0.9) > 0.86) { // lightning fork
+    ctx.strokeStyle = 'rgba(255,246,190,.95)'; ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.moveTo(x + 60, y - 120); ctx.lineTo(x + 10, y + 30);
+    ctx.lineTo(x + 70, y + 26); ctx.lineTo(x - 30, y + 210); ctx.stroke();
+  }
+  pill(ctx, x, y - r * 0.62, '⛈ STORM-FRONT closing →', '#dbeafe', 'rgba(20,28,64,.92)', 26);
+  ctx.restore();
+}
+function drawFestival(ctx, state) {
+  const d = festivalDistrict(state), t = state.t;
+  // balloon cluster + bunting ring + firework pops over the host district
+  for (let i = 0; i < 7; i++) {
+    const bx = d.x - 300 + i * 100, by = d.y - 330 + Math.sin(t * 1.3 + i * 1.7) * 22;
+    ellipse(ctx, bx, by, 34, 42, ['#e2543e','#ffd166','#2e8fa3','#ff8fab','#8a5aa8','#3f9e63','#e07b39'][i]);
+    ellipse(ctx, bx - 10, by - 14, 11, 15, 'rgba(255,255,255,.5)');
+    ctx.strokeStyle = 'rgba(255,243,214,.8)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(bx, by + 42); ctx.lineTo(bx, by + 86); ctx.stroke();
+    ctx.fillStyle = '#8a5a36'; ctx.fillRect(bx - 13, by + 86, 26, 18);
+  }
+  pill(ctx, d.x, d.y - 392, `🎪 FESTIVAL · ${d.name}`, '#3a2a08', 'rgba(255,209,102,.96)', 27);
+  for (let i = 0; i < 3; i++) {
+    const fx = d.x + Math.sin(t * 0.7 + i * 2.1) * 340, fy = d.y - 470 + Math.cos(t * 0.9 + i) * 40;
+    ctx.strokeStyle = ['#ffd166','#ff8fab','#7fe3f2'][i]; ctx.lineWidth = 5; ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let j = 0; j < 10; j++) {
+      const a = (j / 10) * Math.PI * 2, rr = 34 + Math.sin(t * 5 + i) * 12;
+      ctx.moveTo(fx + Math.cos(a) * 10, fy + Math.sin(a) * 10);
+      ctx.lineTo(fx + Math.cos(a) * rr, fy + Math.sin(a) * rr);
+    }
+    ctx.stroke();
+  }
+}
+function drawGull(ctx, state) {
+  const g = state.gull, t = state.t, flap = Math.sin(t * 11) * 0.75;
+  ctx.save(); ctx.translate(g.x, g.y);
+  shadow(ctx, 8, 96, 30, 9);
+  for (const sgn of [-1, 1]) {
+    ctx.save(); ctx.rotate(sgn * (0.25 + flap * 0.55));
+    ctx.fillStyle = sgn < 0 ? '#f4f8fa' : '#e2edf2';
+    ctx.beginPath(); ctx.ellipse(sgn * 38, 0, 42, 13, sgn * 0.35, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  ellipse(ctx, 0, 0, 30, 17, '#ffffff');
+  ellipse(ctx, 26, -8, 14, 12, '#ffffff');
+  ctx.fillStyle = '#f4a259';
+  ctx.beginPath(); ctx.moveTo(38, -8); ctx.lineTo(58, -3); ctx.lineTo(38, 2); ctx.closePath(); ctx.fill();
+  ellipse(ctx, 29, -11, 3.4, 3.4, '#123');
+  ctx.fillStyle = '#c9d8e2';
+  ctx.beginPath(); ctx.moveTo(-26, 0); ctx.lineTo(-52, -11); ctx.lineTo(-48, 9); ctx.closePath(); ctx.fill();
+  ctx.restore();
+  pill(ctx, g.x, g.y - 44, '🕊 Pip', '#123a4a', 'rgba(240,250,255,.92)', 19);
+}
 function drawWorld(ctx, state) {
-  const camX = state.cam.x - VIEW.w / 2, camY = state.cam.y - VIEW.h / 2, t = state.t;
+  // Zoomed-out camera (wheel / Z): Mossback whole in one frame, districts
+  // on the horizons. Default 0.78, cover stages 0.58.
+  const zoom = state.zoom || 0.78, vw = VIEW.w / zoom, vh = VIEW.h / zoom;
+  const camX = state.cam.x - vw / 2, camY = state.cam.y - vh / 2, t = state.t;
   const dark = darkness(state);
   const sea = ctx.createLinearGradient(0, 0, VIEW.w * 0.4, VIEW.h);
   sea.addColorStop(0, dark > 0.4 ? '#123a5e' : '#14607e');
@@ -353,12 +504,12 @@ function drawWorld(ctx, state) {
   glitter.addColorStop(0, `rgba(255,178,102,${0.20 - dark * 0.12})`);
   glitter.addColorStop(0.45, 'rgba(255,178,102,0)');
   ctx.fillStyle = glitter; ctx.fillRect(0, 0, VIEW.w, VIEW.h);
-  ctx.save(); ctx.translate(-camX, -camY);
+  ctx.save(); ctx.translate(VIEW.w / 2, VIEW.h / 2); ctx.scale(zoom, zoom); ctx.translate(-state.cam.x, -state.cam.y);
   // animated wave flecks
   ctx.strokeStyle = 'rgba(170,230,245,.34)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
   ctx.beginPath();
   for (const w of WAVES) {
-    if (w.x < camX - 80 || w.x > camX + VIEW.w + 80 || w.y < camY - 60 || w.y > camY + VIEW.h + 60) continue;
+    if (w.x < camX - 80 || w.x > camX + vw + 80 || w.y < camY - 60 || w.y > camY + vh + 60) continue;
     if (onIsland(w.x, w.y, 30)) continue;
     const off = Math.sin(t * 1.4 + w.phase) * 9;
     ctx.moveTo(w.x + off, w.y); ctx.lineTo(w.x + off + w.len, w.y);
@@ -366,7 +517,7 @@ function drawWorld(ctx, state) {
   ctx.stroke();
   // dusk sparkles dancing on the swell
   for (const s of SPARKLES) {
-    if (s.x < camX - 30 || s.x > camX + VIEW.w + 30 || s.y < camY - 30 || s.y > camY + VIEW.h + 30) continue;
+    if (s.x < camX - 30 || s.x > camX + vw + 30 || s.y < camY - 30 || s.y > camY + vh + 30) continue;
     if (onIsland(s.x, s.y, 24)) continue;
     const tw = 0.25 + 0.75 * Math.max(0, Math.sin(t * 2.4 + s.phase));
     ctx.globalAlpha = tw * 0.8;
@@ -376,7 +527,7 @@ function drawWorld(ctx, state) {
   // fishing shoals: rings + jumping fish
   for (const s of FISHING_SPOTS) {
     if (state.player.mode !== 'boat') break;
-    if (s.x < camX - 160 || s.x > camX + VIEW.w + 160 || s.y < camY - 160 || s.y > camY + VIEW.h + 160) continue;
+    if (s.x < camX - 160 || s.x > camX + vw + 160 || s.y < camY - 160 || s.y > camY + vh + 160) continue;
     ctx.strokeStyle = 'rgba(160,240,255,.55)'; ctx.lineWidth = 3; ctx.setLineDash([10, 14]);
     ctx.lineDashOffset = -t * 30;
     ctx.beginPath(); ctx.ellipse(s.x, s.y, 86, 48, 0, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
@@ -420,13 +571,13 @@ function drawWorld(ctx, state) {
   }
   // meadow texture patches + shoreline reeds
   for (const q of PATCHES) {
-    if (q.x < camX - 90 || q.x > camX + VIEW.w + 90 || q.y < camY - 70 || q.y > camY + VIEW.h + 70) continue;
+    if (q.x < camX - 90 || q.x > camX + vw + 90 || q.y < camY - 70 || q.y > camY + vh + 70) continue;
     ellipse(ctx, q.x, q.y, 46 * q.s, 24 * q.s, q.hue > 0.5 ? 'rgba(255,240,190,.09)' : 'rgba(8,64,40,.10)');
   }
   ctx.strokeStyle = 'rgba(46,140,92,.85)'; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
   ctx.beginPath();
   for (const r of REEDS) {
-    if (r.x < camX - 40 || r.x > camX + VIEW.w + 40 || r.y < camY - 60 || r.y > camY + VIEW.h + 40) continue;
+    if (r.x < camX - 40 || r.x > camX + vw + 40 || r.y < camY - 60 || r.y > camY + vh + 40) continue;
     const sway = Math.sin(t * 1.6 + r.hue * 9) * 4;
     ctx.moveTo(r.x, r.y); ctx.quadraticCurveTo(r.x + sway, r.y - 18 * r.s, r.x + sway * 1.6, r.y - 34 * r.s);
     ctx.moveTo(r.x + 7, r.y); ctx.quadraticCurveTo(r.x + 7 - sway, r.y - 14 * r.s, r.x + 7 - sway * 1.4, r.y - 26 * r.s);
@@ -434,7 +585,7 @@ function drawWorld(ctx, state) {
   ctx.stroke();
   // district ground dressing: each place reads differently from the water
   for (const d of DISTRICTS) {
-    if (d.x < camX - 620 || d.x > camX + VIEW.w + 620 || d.y < camY - 520 || d.y > camY + VIEW.h + 520) continue;
+    if (d.x < camX - 620 || d.x > camX + vw + 620 || d.y < camY - 520 || d.y > camY + vh + 520) continue;
     if (d.kind === 'cathedral') {
       ellipse(ctx, d.x, d.y + 118, 240, 74, 'rgba(214,208,192,.55)');
       ctx.strokeStyle = 'rgba(120,114,96,.6)'; ctx.lineWidth = 3;
@@ -539,11 +690,11 @@ function drawWorld(ctx, state) {
   }
   // flowers + rocks
   for (const f of FLOWERS) {
-    if (f.x < camX - 30 || f.x > camX + VIEW.w + 30 || f.y < camY - 30 || f.y > camY + VIEW.h + 30) continue;
+    if (f.x < camX - 30 || f.x > camX + vw + 30 || f.y < camY - 30 || f.y > camY + vh + 30) continue;
     ellipse(ctx, f.x, f.y, 4.5 * f.s, 4.5 * f.s, ['#ffd166', '#ff8fab', '#ffffff', '#c9a7eb'][Math.floor(f.hue * 4)]);
   }
   for (const r of ROCKS) {
-    if (r.x < camX - 60 || r.x > camX + VIEW.w + 60 || r.y < camY - 60 || r.y > camY + VIEW.h + 60) continue;
+    if (r.x < camX - 60 || r.x > camX + vw + 60 || r.y < camY - 60 || r.y > camY + vh + 60) continue;
     ellipse(ctx, r.x, r.y, 22 * r.s, 14 * r.s, '#8d99a3');
     ellipse(ctx, r.x - 6 * r.s, r.y - 6 * r.s, 13 * r.s, 9 * r.s, '#aab6bf');
   }
@@ -557,11 +708,11 @@ function drawWorld(ctx, state) {
   const pulse = 1 + Math.sin(t * 4) * 0.16;
   ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 5;
   ctx.beginPath(); ctx.ellipse(obj.x, obj.y - 6, 54 * pulse, 24 * pulse, 0, 0, Math.PI * 2); ctx.stroke();
-  pill(ctx, obj.x, obj.y - 150, '★ objective', '#3a2a08', 'rgba(255,209,102,.94)', 16);
+  pill(ctx, obj.x, obj.y - 170, '★ objective', '#3a2a08', 'rgba(255,209,102,.94)', 23);
 
   // y-sorted scenery + actors
   const drawables = [];
-  for (const tr of TREES) if (tr.x > camX - 90 && tr.x < camX + VIEW.w + 90 && tr.y > camY - 120 && tr.y < camY + VIEW.h + 90) drawables.push({ y: tr.y, fn: () => tree(ctx, tr.x, tr.y, tr.s, tr.hue, t) });
+  for (const tr of TREES) if (tr.x > camX - 90 && tr.x < camX + vw + 90 && tr.y > camY - 120 && tr.y < camY + vh + 90) drawables.push({ y: tr.y, fn: () => tree(ctx, tr.x, tr.y, tr.s, tr.hue, t) });
   for (const h of HOUSES) drawables.push({ y: h.y + 26, fn: () => house(ctx, h.x, h.y, h.s, h.roof, h.flip) });
   for (const d of DISTRICTS) drawables.push({ y: d.y + 60, fn: () => landmark(ctx, d, t) });
   for (const l of state.lanterns) drawables.push({ y: l.y, fn: () => lantern(ctx, l.x, l.y, l.lit, t, true) });
@@ -573,6 +724,11 @@ function drawWorld(ctx, state) {
     else pill(ctx, n.x, n.y - 76, n.name, '#fff7e0', 'rgba(6,42,54,.55)', 13);
   } });
   for (const w of state.wisps) drawables.push({ y: w.y, fn: () => wisp(ctx, w.x, w.y, t, w.phase) });
+  for (const b of regattaBoats(state)) drawables.push({ y: b.y, fn: () => {
+    boat(ctx, b.x, b.y, b.heading, t + b.k, true, 0.92);
+    pill(ctx, b.x, b.y - 92, `⛵ regatta ${b.k + 1}/6`, '#fff7e0', 'rgba(120,52,90,.85)', 17);
+  } });
+  drawables.push({ y: festivalDistrict(state).y - 500, fn: () => drawFestival(ctx, state) });
   const m = mossAt(state.mossAngle);
   drawables.push({ y: m.y + 120, fn: () => mossback(ctx, m.x, m.y, m.heading, t, t * 0.55) });
   if (p.mode !== 'boat') drawables.push({ y: state.boat.y, fn: () => boat(ctx, state.boat.x, state.boat.y, state.boat.heading, t, true) });
@@ -598,6 +754,8 @@ function drawWorld(ctx, state) {
     ellipse(ctx, pt.x, pt.y, pt.r, pt.r, pt.color);
   }
   ctx.globalAlpha = 1;
+  drawStormFront(ctx, state);
+  drawGull(ctx, state);
   ctx.restore();
   // golden-hour grade: warm sun wash from the upper left, indigo lee,
   // then the day cycle's darkness and (at night) early stars
@@ -617,7 +775,7 @@ function drawWorld(ctx, state) {
   const vg = ctx.createRadialGradient(640, 330, 380, 640, 380, 820);
   vg.addColorStop(0, 'rgba(255,190,110,0)'); vg.addColorStop(1, 'rgba(6,26,44,.46)');
   ctx.fillStyle = vg; ctx.fillRect(0, 0, VIEW.w, VIEW.h);
-  if (state.weather === 'rain') {
+  if (state.weather === 'rain' || stormInfo(state).inside) {
     ctx.strokeStyle = 'rgba(190,228,255,.5)'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
     ctx.beginPath();
     for (let i = 0; i < 150; i++) {
@@ -657,6 +815,14 @@ function drawMinimap(ctx, state, x, y, w, h, full = false) {
   const obj = objective(state);
   ctx.fillStyle = '#ffd166'; ctx.font = `700 ${full ? 30 : 20}px Georgia,serif`;
   ctx.fillText('★', x + obj.x * sx, y + obj.y * sy - (full ? 26 : 16));
+  // storm-front bank, regatta dots, festival host, Pip
+  ellipse(ctx, x + state.storm.x * sx, y + state.storm.y * sy,
+    Math.max(16, state.storm.r * sx), Math.max(11, state.storm.r * sy * 0.72), 'rgba(38,48,102,.75)');
+  ctx.font = `${full ? 26 : 17}px serif`; ctx.fillText('⛈', x + state.storm.x * sx, y + state.storm.y * sy);
+  for (const b of regattaBoats(state)) ellipse(ctx, x + b.x * sx, y + b.y * sy, full ? 7 : 5, full ? 7 : 5, '#ff8fab');
+  const fd0 = festivalDistrict(state);
+  ctx.font = `${full ? 28 : 18}px serif`; ctx.fillText('🎪', x + fd0.x * sx, y + fd0.y * sy - (full ? 44 : 26));
+  ellipse(ctx, x + state.gull.x * sx, y + state.gull.y * sy, 5, 5, '#ffffff');
   const p = state.player;
   ellipse(ctx, x + p.x * sx, y + p.y * sy, full ? 11 : 8, full ? 11 : 8, '#e2543e');
   ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x + p.x * sx, y + p.y * sy, full ? 11 : 8, 0, Math.PI * 2); ctx.stroke();
@@ -817,6 +983,17 @@ function drawFullMap(ctx, state, x, y, w, h) {
   ctx.strokeStyle = '#fff'; ctx.lineWidth = 3.5;
   ctx.beginPath(); ctx.arc(x + p.x * sx, y + p.y * sy, 11, 0, Math.PI * 2); ctx.stroke();
   pill(ctx, x + p.x * sx, y + p.y * sy + 30, 'you', '#fff7e0', 'rgba(160,52,36,.92)', 14);
+  // storm-front + regatta + festival on the chart, big and labelled
+  ellipse(ctx, x + state.storm.x * sx, y + state.storm.y * sy, state.storm.r * sx, state.storm.r * sy * 0.72, 'rgba(30,40,92,.72)');
+  ctx.font = '34px serif'; ctx.fillText('⛈', x + state.storm.x * sx, y + state.storm.y * sy - 8);
+  pill(ctx, x + state.storm.x * sx, y + state.storm.y * sy + 34, 'storm-front →', '#dbeafe', 'rgba(20,28,64,.92)', 16);
+  for (const b of regattaBoats(state)) {
+    ellipse(ctx, x + b.x * sx, y + b.y * sy, 8, 8, '#ff8fab');
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x + b.x * sx, y + b.y * sy, 8, 0, Math.PI * 2); ctx.stroke();
+  }
+  const fdm = festivalDistrict(state);
+  ctx.font = '36px serif'; ctx.fillText('🎪', x + fdm.x * sx + 58, y + fdm.y * sy - 58);
+  pill(ctx, x + fdm.x * sx + 58, y + fdm.y * sy - 20, 'festival + regatta', '#3a2a08', 'rgba(255,209,102,.95)', 15);
   // compass rose
   const cxp = x + w - 76, cyp = y + 78;
   ctx.save(); ctx.translate(cxp, cyp);
@@ -836,12 +1013,12 @@ function drawFullMap(ctx, state, x, y, w, h) {
   ctx.restore();
   // legend
   ctx.fillStyle = 'rgba(6,42,54,.9)';
-  ctx.beginPath(); ctx.roundRect(x + 18, y + h - 118, 330, 100, 12); ctx.fill();
+  ctx.beginPath(); ctx.roundRect(x + 18, y + h - 118, 440, 100, 12); ctx.fill();
   ctx.strokeStyle = 'rgba(255,214,120,.7)'; ctx.lineWidth = 2; ctx.stroke();
   ctx.textAlign = 'left'; ctx.fillStyle = '#fff7e0'; ctx.font = '17px Georgia,serif';
   ctx.fillText('— —  gold route: sail it', x + 38, y + h - 88);
   ctx.fillText('· · ·  green ellipse: Mossback walks it', x + 38, y + h - 60);
-  ctx.fillText('🏮 lantern  ★ objective  🎣 fishing  🐢 Mossback', x + 38, y + h - 32);
+  ctx.fillText('🏮 lantern  ★ objective  ⛈ storm-front  🎪 festival/regatta  🕊 Pip', x + 38, y + h - 32);
   ctx.restore();
   ctx.strokeStyle = 'rgba(255,214,120,.9)'; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.roundRect(x, y, w, h, 18); ctx.stroke();
@@ -850,25 +1027,27 @@ function drawFullMap(ctx, state, x, y, w, h) {
 function drawHUD(ctx, state) {
   const p = state.player, obj = objective(state);
   // quest card
-  ctx.fillStyle = 'rgba(6,42,54,.88)';
-  ctx.beginPath(); ctx.roundRect(18, 16, 548, 172, 16); ctx.fill();
+  // Slim quest card: the world (and Mossback) owns the frame now.
+  ctx.fillStyle = 'rgba(6,42,54,.86)';
+  ctx.beginPath(); ctx.roundRect(14, 12, 486, 116, 14); ctx.fill();
   ctx.strokeStyle = 'rgba(255,214,120,.75)'; ctx.lineWidth = 2; ctx.stroke();
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = '#ffd166'; ctx.font = '700 25px Georgia,serif';
-  ctx.fillText('🐢 MOSSBACK · The Walking Lighthouse', 36, 50);
-  ctx.fillStyle = '#fff7e0'; ctx.font = '700 20px Georgia,serif';
-  ctx.fillText(`★ ${obj.label}`, 36, 82);
-  ctx.font = '18px Georgia,serif'; ctx.fillStyle = '#cfe8ef';
+  ctx.fillStyle = '#ffd166'; ctx.font = '700 20px Georgia,serif';
+  ctx.fillText('🐢 MOSSBACK · Walking Lighthouse', 28, 38);
+  ctx.fillStyle = '#fff7e0'; ctx.font = '700 16.5px Georgia,serif';
+  ctx.fillText(`★ ${obj.label}`, 28, 62);
+  ctx.font = '15px Georgia,serif'; ctx.fillStyle = '#cfe8ef';
   const mm = String(Math.floor(state.elapsed / 60)).padStart(2, '0'), ss = String(Math.floor(state.elapsed % 60)).padStart(2, '0');
-  ctx.fillText(`🏮 ${state.lanternsLit}/6 lanterns   ◆ ${state.shards}/12 shards   🛟 ${state.rescued}/3 rescued   ${'♥'.repeat(p.hearts)}${'♡'.repeat(5 - p.hearts)}   ⏱ ${mm}:${ss}`, 36, 112);
-  ctx.font = '15px Georgia,serif'; ctx.fillStyle = '#ffe9b0';
-  const cargoText = state.cargo ? `📦 ${state.cargo.good} → ${DISTRICTS.find((d) => d.id === state.cargo.to).name}` : '📦 E at landmark: load cargo';
-  ctx.fillText(`🪙 ${state.coins}  ${cargoText}  🎣 ${state.fish}  ${dayLabel(state)}${state.weather === 'rain' ? ' 🌧' : ''}  ${tideLabel(state)}`, 36, 140);
-  ctx.font = '15.5px Georgia,serif'; ctx.fillStyle = '#a7f3c9';
-  ctx.fillText(nextContract(state), 36, 166);
+  ctx.fillText(`🏮 ${state.lanternsLit}/6  ◆ ${state.shards}/12  🛟 ${state.rescued}/3  ${'♥'.repeat(p.hearts)}${'♡'.repeat(5 - p.hearts)}  ⏱ ${mm}:${ss}  🪙 ${state.coins}  🎣 ${state.fish}`, 28, 86);
+  ctx.font = '13.5px Georgia,serif'; ctx.fillStyle = '#ffe9b0';
+  const cargoText = state.cargo ? `📦 ${state.cargo.good}→${DISTRICTS.find((d) => d.id === state.cargo.to).name}` : '📦 load cargo at landmark';
+  ctx.fillText(`${cargoText} · ${dayLabel(state)} · ${tideLabel(state)}`, 28, 106);
+  ctx.font = '13.5px Georgia,serif'; ctx.fillStyle = '#a7f3c9';
+  ctx.fillText(`${nextContract(state)}`, 28, 122);
   // minimap + compass label
-  drawMinimap(ctx, state, VIEW.w - 312, 16, 294, 202);
-  pill(ctx, VIEW.w - 165, 240, 'M · world map', '#fff7e0', 'rgba(6,42,54,.85)', 15);
+  drawMinimap(ctx, state, VIEW.w - 246, 12, 232, 160);
+  pill(ctx, VIEW.w - 130, 192, 'M · world map', '#fff7e0', 'rgba(6,42,54,.85)', 13);
+  pill(ctx, 640, 24, `${stormInfo(state).label} · 🎪 ${festivalDistrict(state).name} · 🕊 Pip`, '#eaf2ff', 'rgba(20,28,64,.88)', 14);
   // context prompt
   const m = mossAt(state.mossAngle);
   let prompt = null;
@@ -886,25 +1065,25 @@ function drawHUD(ctx, state) {
     prompt = `E · load ${d.good} → ${DISTRICTS.find((x) => x.wants === d.good).name} pays 42 🪙`;
   }
   else if (state.lanternsLit >= 6 && Math.hypot(p.x - 2080, p.y - 700) < 260) prompt = 'E · ring the Dawn Bell!';
-  if (prompt) pill(ctx, 640, 648, prompt, '#3a2a08', 'rgba(255,209,102,.96)', 20);
+  if (prompt) pill(ctx, 640, 636, prompt, '#3a2a08', 'rgba(255,209,102,.96)', 16);
   // controls strip
-  ctx.fillStyle = 'rgba(6,42,54,.8)';
-  ctx.beginPath(); ctx.roundRect(18, VIEW.h - 46, 760, 34, 10); ctx.fill();
-  ctx.fillStyle = '#eaf6f8'; ctx.font = '16px Georgia,serif'; ctx.textAlign = 'left';
-  ctx.fillText('WASD/click travel · Shift hurry · E interact/trade/fish · Space pulse · M map · P pause', 32, VIEW.h - 24);
+  ctx.fillStyle = 'rgba(6,42,54,.78)';
+  ctx.beginPath(); ctx.roundRect(14, VIEW.h - 36, 640, 27, 9); ctx.fill();
+  ctx.fillStyle = '#eaf6f8'; ctx.font = '13.5px Georgia,serif'; ctx.textAlign = 'left';
+  ctx.fillText('WASD/click · Shift hurry · E interact · Space pulse · wheel/Z zoom · M map · P pause', 26, VIEW.h - 18);
   // district name
   const here = districtAt(p.x, p.y);
-  if (here) pill(ctx, 640, 40, `🧭 ${here.name}`, '#fff7e0', 'rgba(6,42,54,.82)', 19);
+  if (here) pill(ctx, 640, 52, `🧭 ${here.name}`, '#fff7e0', 'rgba(6,42,54,.82)', 15);
   if (state.banner && state.t < state.banner.until) {
-    ctx.fillStyle = 'rgba(6,42,54,.88)';
-    ctx.beginPath(); ctx.roundRect(290, 556, 700, 78, 16); ctx.fill();
+    ctx.fillStyle = 'rgba(6,42,54,.86)';
+    ctx.beginPath(); ctx.roundRect(360, 552, 560, 56, 14); ctx.fill();
     ctx.strokeStyle = 'rgba(255,214,120,.85)'; ctx.lineWidth = 2; ctx.stroke();
-    ctx.textAlign = 'center'; ctx.fillStyle = '#ffd166'; ctx.font = '700 27px Georgia,serif';
-    ctx.fillText(state.banner.title, 640, 590);
-    ctx.fillStyle = '#fff7e0'; ctx.font = '18px Georgia,serif';
-    ctx.fillText(state.banner.sub, 640, 618);
+    ctx.textAlign = 'center'; ctx.fillStyle = '#ffd166'; ctx.font = '700 21px Georgia,serif';
+    ctx.fillText(state.banner.title, 640, 578);
+    ctx.fillStyle = '#fff7e0'; ctx.font = '14.5px Georgia,serif';
+    ctx.fillText(state.banner.sub, 640, 598);
   } else if (state.toast && state.t < state.toast.until) {
-    pill(ctx, 640, 600, state.toast.text, '#fff7e0', 'rgba(6,42,54,.9)', 18);
+    pill(ctx, 640, 588, state.toast.text, '#fff7e0', 'rgba(6,42,54,.9)', 15);
   }
 }
 
@@ -912,8 +1091,8 @@ export function render(ctx, state) {
   drawWorld(ctx, state);
   if (state.mode === 'map') {
     ctx.fillStyle = 'rgba(4,28,40,.72)'; ctx.fillRect(0, 0, VIEW.w, VIEW.h);
-    ctx.textAlign = 'center'; ctx.fillStyle = '#ffd166'; ctx.font = '700 38px Georgia,serif';
-    ctx.fillText('🗺 The Drowned World — six districts, one walking lighthouse', 640, 58);
+    ctx.textAlign = 'center'; ctx.fillStyle = '#ffd166'; ctx.font = '700 30px Georgia,serif';
+    ctx.fillText('🗺 The Drowned World — 6 districts · storm-front · regatta · one walking lighthouse', 640, 58);
     drawFullMap(ctx, state, 110, 84, 1060, 540);
     pill(ctx, 640, 664, `🏮 ${state.lanternsLit}/6 lanterns · 🪙 ${state.coins} coins${state.cargo ? ` · 📦 ${state.cargo.good} → ${DISTRICTS.find((d) => d.id === state.cargo.to).name}` : ''} · ${dayLabel(state)} · M / Esc close`, '#fff7e0', 'rgba(6,42,54,.92)', 18);
     return;
@@ -932,9 +1111,10 @@ export function render(ctx, state) {
     ctx.fillText('Relight 6 district lanterns · rescue 3 stranded · gather 12 tide shards · ring the Dawn Bell.', 640, 374);
     ctx.fillText('Trade goods between districts, fish the shoals, and mind the squalls after dusk.', 640, 406);
     ctx.fillText('12 keeper contracts pay for every verb · the tide clock speeds your sail and floods low paths.', 640, 438);
-    pill(ctx, 640, 484, '▶  Click or press Enter to begin', '#3a2a08', 'rgba(255,209,102,.97)', 26);
+    ctx.fillText('Outrun the storm-front, join the 6-boat regatta + district festival, Pip the gull rides with you.', 640, 468);
+    pill(ctx, 640, 512, '▶  Click or press Enter to begin', '#3a2a08', 'rgba(255,209,102,.97)', 26);
     ctx.font = '18px Georgia,serif'; ctx.fillStyle = '#cfe8ef';
-    ctx.fillText('WASD / arrows / click to travel · E interact · Space lantern pulse · M world map', 640, 544);
+    ctx.fillText('WASD / arrows / click to travel · E interact · Space lantern pulse · wheel/Z zoom · M world map', 640, 568);
   }
   if (state.mode === 'pause') {
     ctx.fillStyle = 'rgba(4,30,44,.62)'; ctx.fillRect(0, 0, VIEW.w, VIEW.h);
@@ -959,50 +1139,70 @@ export function render(ctx, state) {
 }
 
 // Screenshot staging: real game states, arranged for the judge's stills.
+// Improve-3 compositions: Mossback WHOLE and dominant in every still,
+// zoomed out with districts on the horizons, slim HUD, and the new
+// storm-front / regatta / festival / Pip systems visible in frame.
 export function stageShot(state, shot) {
   state.shot = shot; state.mode = 'play'; state.elapsed = 754; state.t = 12.4;
   state.clock = 18.15; state.weather = 'clear'; // golden dusk, lanterns lit
-  state.coins = 65; state.fish = 3; state.deliveries = 1;
+  state.coins = 65; state.fish = 3; state.deliveries = 1; state.festivals = 1;
   state.cargo = { good: 'ember ingots', from: 'foundry', to: 'quay' };
   state.discovered = new Set(DISTRICTS.map((d) => d.id));
   const p = state.player;
+  const placeGull = () => { state.gull.x = p.x + 150; state.gull.y = p.y - 170; };
   if (shot === 'cover') {
-    state.mossAngle = 1.35; // open southern water, observatory + foundry on the horizons
+    // Mossback heading east across the northern water, whole silhouette
+    // (head, flippers, tail, lighthouse village) in one frame; Coral
+    // Market + Sunken Cathedral + Windmill Fen on the horizons, the
+    // storm-front closing from the west, festival balloons over market.
+    state.zoom = 0.58; state.mossAngle = 5.0; // open NE water, heading east, cathedral+fen horizons
     const m = mossAt(state.mossAngle);
     p.mode = 'ride'; state.rideOffset = { x: 118, y: 74 };
     p.x = m.x + 118; p.y = m.y + 74; p.face = 1;
-    state.lanterns.forEach((l, i) => { l.lit = i < 3; }); state.lanternsLit = 3; syncContracts(state, true);
+    state.lanterns.forEach((l, i) => { l.lit = i < 3; }); state.lanternsLit = 3;
     state.shards = 5; state.rescued = 1;
-    state.cam.x = m.x + 30; state.cam.y = m.y - 44;
-    banner(state, '🐢 Riding Mossback', 'He walks the buoy route. E to hop off — he will not wait.', 999);
+    state.storm.x = 980; state.storm.y = 640;
+    state.festival.idx = 3; state.regattaT = 0.30;
+    state.cam.x = m.x - 150; state.cam.y = m.y + 70;
+    banner(state, '🐢 Riding Mossback, whole and unhurried', 'Storm-front west · festival at Windmill Fen · Pip overhead', 999);
   } else if (shot === 'map') {
-    state.mossAngle = 3.6; // western water, clear of district labels
+    state.zoom = 0.78; state.mossAngle = 5.2;
     p.mode = 'boat'; p.x = 1760; p.y = 900; state.boat.x = p.x; state.boat.y = p.y; state.boat.heading = -0.4;
     state.lanterns.forEach((l, i) => { l.lit = i < 4; }); state.lanternsLit = 4;
     state.shards = 7; state.rescued = 2; state.mode = 'map';
+    state.storm.x = 620; state.storm.y = 700;
+    state.festival.idx = 1; state.regattaT = 0.30;
     state.cam.x = p.x; state.cam.y = p.y;
   } else if (shot === 'sail') {
-    // open southern water: boat centre-left under full sail, Mossback
-    // himself centre-right, observatory astern — sail + ride in one still
-    state.mossAngle = 1.35;
-    p.mode = 'boat'; p.x = 1905; p.y = 1910; p.face = 1;
-    state.boat.x = p.x; state.boat.y = p.y; state.boat.heading = -0.3;
+    // Boat under sail in the regatta, Mossback dominant centre-right
+    // heading east, cathedral + fen astern, storm bank far west.
+    state.zoom = 0.62; state.mossAngle = 1.2; // southern open water between observatory + foundry
+    const m = mossAt(state.mossAngle);
+    p.mode = 'boat'; p.x = m.x - 640; p.y = m.y + 270; p.face = 1;
+    state.boat.x = p.x; state.boat.y = p.y; state.boat.heading = -0.25;
     state.lanterns.forEach((l, i) => { l.lit = i < 2; }); state.lanternsLit = 2;
     state.shards = 4; state.rescued = 1;
-    state.wisps[0].x = 2520; state.wisps[0].y = 1900;
-    state.wisps[1].x = 2620; state.wisps[1].y = 2150;
-    state.cam.x = 2010; state.cam.y = 1975;
-    toast(state, '⛵ Sailing the golden route — Mossback off the starboard bow', 999);
+    state.storm.x = 760; state.storm.y = 980;
+    state.festival.idx = 4; state.regattaT = 0.42;
+    state.wisps[0].x = m.x + 520; state.wisps[0].y = m.y + 260;
+    state.cam.x = m.x - 120; state.cam.y = m.y + 90;
+    toast(state, '⛵ In the regatta — Mossback off the starboard bow, Pip overhead', 999);
   } else if (shot === 'task') {
-    state.mossAngle = 0.55;
-    const market = state.lanterns[1];
+    // Relighting the Cathedral lantern with Mossback himself filling
+    // the left of frame and the giant cathedral on the right.
+    state.zoom = 0.52; state.mossAngle = 3.4; // western open water, head toward the quay
+    const m = mossAt(state.mossAngle);
+    const cath = state.lanterns[0];
     state.lanterns.forEach((l, i) => { l.lit = i < 4; }); state.lanternsLit = 4;
-    p.mode = 'foot'; p.x = market.x + 35; p.y = market.y + 75; p.face = -1; // market here is the lantern
+    p.mode = 'foot'; p.x = cath.x - 30; p.y = cath.y + 85; p.face = -1;
     state.shards = 8; state.rescued = 2;
-    state.cam.x = 1250; state.cam.y = 1030;
-    burst(state, market.x, market.y - 92, ['#ffd166', '#ffe29a', '#ff8fab', '#7fe3f2'], 80, 265);
+    state.storm.x = 3050; state.storm.y = 620;
+    state.festival.idx = 0; state.regattaT = 0.55;
+    state.cam.x = (m.x + cath.x) / 2 + 40; state.cam.y = (m.y + cath.y) / 2 + 90;
+    burst(state, cath.x, cath.y - 92, ['#ffd166', '#ffe29a', '#ff8fab', '#7fe3f2'], 80, 265);
     for (const pt of state.particles) { pt.life = -0.85; pt.max = 2.4; pt.vy *= 0.45; pt.r *= 1.9; }
-    banner(state, '🏮 Coral Market Lantern relit — 4/6', 'Mossback\u2019s beam sweeps a little brighter.', 999);
+    banner(state, '🏮 Lantern Quay Lantern relit — 4/6', 'Mossback watches from the water. Festival at the quay.', 999);
   }
+  placeGull();
   syncContracts(state, true); state.coins = 65; // staged counters settle contracts; coin purse stays staged
 }

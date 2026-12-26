@@ -164,6 +164,9 @@ export function boat(ctx, x, y, heading, t, sailUp = true, scale = 1) {
 }
 export function landmark(ctx, d, t) {
   const { x, y } = d;
+  // Improve-3: district landmarks are GIANT and iconic — readable across
+  // the water at the new zoomed-out camera, not village props.
+  ctx.save(); ctx.translate(x, y + 70); ctx.scale(1.38, 1.38); ctx.translate(-x, -(y + 70));
   if (d.kind === 'cathedral') {
     shadow(ctx, x + 14, y + 66, 120, 22);
     ctx.fillStyle = '#d9d4c8'; ctx.fillRect(x - 105, y - 60, 210, 126);
@@ -266,6 +269,7 @@ export function landmark(ctx, d, t) {
     boat(ctx, x - 300, y + 150, -0.4, t + 2, true);
     pill(ctx, x, y - 196, '⚓ Lantern Quay', '#fff7e0', 'rgba(92,52,30,.9)', 18);
   }
+  ctx.restore();
 }
 
 // The star of the show. Drawn big, drawn proud, lighthouse beam sweeping.
@@ -312,21 +316,26 @@ export function mossback(ctx, x, y, heading, t, beamAngle) {
   ctx.fillStyle = '#35966c';
   ctx.beginPath(); ctx.ellipse(214, -6, 76, 42, 0, 0, Math.PI * 2); ctx.fill();
   for (const [sx2, sy2] of [[168, -26], [196, 22], [226, -30]]) ellipse(ctx, sx2, sy2, 13, 9, 'rgba(20,90,58,.55)');
-  ellipse(ctx, 282, 0, 56, 44, '#43b37e');
-  ellipse(ctx, 292, -8, 44, 34, '#52c48c');
-  ellipse(ctx, 304, -18, 9.5, 9.5, '#123'); ellipse(ctx, 304, 18, 9.5, 9.5, '#123');
-  ellipse(ctx, 307, -21, 3.5, 3.5, '#fff'); ellipse(ctx, 307, 15, 3.5, 3.5, '#fff');
+  ellipse(ctx, 296, 0, 72, 56, '#43b37e');
+  ctx.strokeStyle = '#0a3524'; ctx.lineWidth = 7; ctx.beginPath(); ctx.ellipse(296, 0, 72, 56, 0, 0, Math.PI * 2); ctx.stroke();
+  ellipse(ctx, 308, -10, 56, 43, '#52c48c');
+  ellipse(ctx, 322, -23, 12, 12, '#123'); ellipse(ctx, 322, 23, 12, 12, '#123');
+  ellipse(ctx, 326, -27, 4.5, 4.5, '#fff'); ellipse(ctx, 326, 19, 4.5, 4.5, '#fff');
   ctx.strokeStyle = '#1e6e4a'; ctx.lineWidth = 5; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.arc(298, 0, 26, -0.72, 0.72); ctx.stroke(); // broad old smile
-  ellipse(ctx, 330, -9, 4, 3, '#1e6e4a'); ellipse(ctx, 330, 9, 4, 3, '#1e6e4a'); // nostrils
-  ellipse(ctx, 276, -36, 13, 9, 'rgba(255,150,130,.7)');
-  ellipse(ctx, 276, 36, 13, 9, 'rgba(255,150,130,.7)');
+  ctx.beginPath(); ctx.arc(316, 0, 33, -0.72, 0.72); ctx.stroke(); // broad old smile
+  ellipse(ctx, 356, -11, 5, 4, '#1e6e4a'); ellipse(ctx, 356, 11, 5, 4, '#1e6e4a'); // nostrils
+  ellipse(ctx, 288, -46, 16, 11, 'rgba(255,150,130,.7)');
+  ellipse(ctx, 288, 46, 16, 11, 'rgba(255,150,130,.7)');
   // a keeper's brass bell + red scarf knot so the head reads as a character
   ctx.fillStyle = '#c94f42'; ctx.beginPath(); ctx.ellipse(238, 30, 20, 12, 0.5, 0, Math.PI * 2); ctx.fill();
   ellipse(ctx, 252, 44, 9, 9, '#f4c542'); ellipse(ctx, 252, 48, 3.5, 3.5, '#8a5a10');
   // shell island
   shadow(ctx, 6, 34, 218, 128);
   ellipse(ctx, 0, 0, 232, 154, '#174f36');
+  ctx.strokeStyle = '#0a3524'; ctx.lineWidth = 13;
+  ctx.beginPath(); ctx.ellipse(0, 0, 232, 154, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = 'rgba(235,255,245,.85)'; ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.ellipse(0, 4, 246, 166, 0, 0, Math.PI * 2); ctx.stroke();
   // segmented rim scutes around the shell edge
   for (let i = 0; i < 22; i++) {
     const ang = (i / 22) * Math.PI * 2;
